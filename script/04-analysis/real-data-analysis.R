@@ -2086,12 +2086,12 @@ figS_lenient_bottom <- figS_lenient_c | figS_lenient_d
 figS_lenient <- (figS_lenient_top / figS_lenient_bottom / figS_lenient_legend) +
   plot_layout(heights = c(0.8, 1, 0.12))
 
-ggsave("figures/supplementary/figS7_prioritisation_misalignment_lenient.pdf",
+ggsave("figures/supplementary/figS8_prioritisation_misalignment_lenient.pdf",
        figS_lenient, width = 18.4, height = 12, units = "cm")
-ggsave("figures/supplementary/figS7_prioritisation_misalignment_lenient.png",
+ggsave("figures/supplementary/figS8_prioritisation_misalignment_lenient.png",
        figS_lenient, width = 18.4, height = 12, units = "cm", dpi = 300)
 
-cat("Saved: figures/supplementary/figS7_prioritisation_misalignment_lenient.pdf/png\n")
+cat("Saved: figures/supplementary/figS8_prioritisation_misalignment_lenient.pdf/png\n")
 
 # Save agreement table
 write_csv(

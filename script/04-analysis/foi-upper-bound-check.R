@@ -9,7 +9,7 @@
 #   3. Proportion of district-year posteriors with q95 approaching 0.25
 #
 # POST-PROCESSING ONLY — reads from existing fit, writes only to
-# figures/supplementary/figS11_foi_upper_bound_check.pdf / .png
+# figures/supplementary/figS12_foi_upper_bound_check.pdf / .png
 #
 #==============================================================================
 
@@ -163,10 +163,10 @@ p_combined <- (p_median | p_q95 | p_scatter) +
 # 5. SAVE
 #==============================================================================
 
-ggsave("figures/supplementary/figS11_foi_upper_bound_check.pdf",
+ggsave("figures/supplementary/figS12_foi_upper_bound_check.pdf",
        p_combined, width = 18.4, height = 7, units = "cm")
-ggsave("figures/supplementary/figS11_foi_upper_bound_check.png",
+ggsave("figures/supplementary/figS12_foi_upper_bound_check.png",
        p_combined, width = 18.4, height = 7, units = "cm", dpi = 300)
 
 cat("\nSaved:\n")
-cat("  figures/supplementary/figS11_foi_upper_bound_check.pdf / .png\n")
+cat("  figures/supplementary/figS12_foi_upper_bound_check.pdf / .png\n")

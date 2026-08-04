@@ -14,7 +14,7 @@
 #   alpha_surv_dist ~ Normal(1.0, 0.3)
 #
 # POST-PROCESSING ONLY — reads from existing fit, writes only to
-# figures/supplementary/figS12_prior_sensitivity_check.pdf / .png
+# figures/supplementary/figS13_prior_sensitivity_check.pdf / .png
 #
 #==============================================================================
 
@@ -168,10 +168,10 @@ p <- ggplot() +
 # 5. SAVE
 #==============================================================================
 
-ggsave("figures/supplementary/figS12_prior_sensitivity_check.pdf",
+ggsave("figures/supplementary/figS13_prior_sensitivity_check.pdf",
        p, width = 18.4, height = 14, units = "cm")
-ggsave("figures/supplementary/figS12_prior_sensitivity_check.png",
+ggsave("figures/supplementary/figS13_prior_sensitivity_check.png",
        p, width = 18.4, height = 14, units = "cm", dpi = 300)
 
 cat("\nSaved:\n")
-cat("  figures/supplementary/figS12_prior_sensitivity_check.pdf / .png\n")
+cat("  figures/supplementary/figS13_prior_sensitivity_check.pdf / .png\n")

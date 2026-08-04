@@ -26,9 +26,9 @@
 #
 # OUTPUTS:
 # --------
-# figures/supplementary/figS8_somecov_rmse_coverage.pdf/png
-# figures/supplementary/figS10_somecov_coef_recovery.pdf/png
-# figures/supplementary/figS9_somecov_foi_rho_correlation.pdf/png
+# figures/supplementary/figS9_somecov_rmse_coverage.pdf/png
+# figures/supplementary/figS11_somecov_coef_recovery.pdf/png
+# figures/supplementary/figS10_somecov_foi_rho_correlation.pdf/png
 # output/tables/somecov_robustness_metrics.csv
 # output/tables/somecov_coef_recovery.csv
 #
@@ -424,11 +424,11 @@ fig_B1 <- fig_B1_rmse / fig_B1_cov +
   plot_layout(guides = "collect") &
   theme(legend.position = "bottom")
 
-ggsave("figures/supplementary/figS8_somecov_rmse_coverage.pdf",
+ggsave("figures/supplementary/figS9_somecov_rmse_coverage.pdf",
        fig_B1, width = 18.4, height = 14, units = "cm")
-ggsave("figures/supplementary/figS8_somecov_rmse_coverage.png",
+ggsave("figures/supplementary/figS9_somecov_rmse_coverage.png",
        fig_B1, width = 18.4, height = 14, units = "cm", dpi = 300)
-cat("Saved: figS8_somecov_rmse_coverage\n")
+cat("Saved: figS9_somecov_rmse_coverage\n")
 
 #==============================================================================
 # 3. B2 — COVARIATE COEFFICIENT RECOVERY
@@ -568,11 +568,11 @@ fig_B2 <- coef_recovery %>%
     y = "Coefficient estimate (90% CrI)"
   )
 
-ggsave("figures/supplementary/figS10_somecov_coef_recovery.pdf",
+ggsave("figures/supplementary/figS11_somecov_coef_recovery.pdf",
        fig_B2, width = 18.4, height = 10, units = "cm")
-ggsave("figures/supplementary/figS10_somecov_coef_recovery.png",
+ggsave("figures/supplementary/figS11_somecov_coef_recovery.png",
        fig_B2, width = 18.4, height = 10, units = "cm", dpi = 300)
-cat("Saved: figS10_somecov_coef_recovery\n")
+cat("Saved: figS11_somecov_coef_recovery\n")
 
 #==============================================================================
 # 4. B3 — DEGRADATION SUMMARY TABLE
@@ -891,11 +891,11 @@ fig_B4 <- fig_B4_data %>%
     y = "Posterior correlation: mean FOI vs reporting rate"
   )
 
-ggsave("figures/supplementary/figS9_somecov_foi_rho_correlation.pdf",
+ggsave("figures/supplementary/figS10_somecov_foi_rho_correlation.pdf",
        fig_B4, width = 18.4, height = 16, units = "cm")
-ggsave("figures/supplementary/figS9_somecov_foi_rho_correlation.png",
+ggsave("figures/supplementary/figS10_somecov_foi_rho_correlation.png",
        fig_B4, width = 18.4, height = 16, units = "cm", dpi = 300)
-cat("Saved: figS9_somecov_foi_rho_correlation\n")
+cat("Saved: figS10_somecov_foi_rho_correlation\n")
 
 write_csv(foi_rho_corr_summary, "output/tables/somecov_foi_rho_correlation.csv")
 cat("Saved: output/tables/somecov_foi_rho_correlation.csv\n")
