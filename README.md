@@ -117,4 +117,4 @@ This repository contains code for a Bayesian hierarchical catalytic model that e
 
 ## Citation
 
-Djaafara BA, Elyazar IR, Yosephine P, Surya A, et al. Bridging surveillance gaps in dengue: a hierarchical model integrating mixed data sources for transmission estimation and vaccine targeting. medRxiv. 2026:2026-07. [preprint]
+Djaafara BA, Elyazar IR, Yosephine P, Surya A, et al. Bridging surveillance gaps in dengue: a hierarchical model integrating mixed data sources for transmission estimation and vaccine targeting. medRxiv. 2026:2026-07. [preprint] DOI:10.64898/2026.07.15.26358208
