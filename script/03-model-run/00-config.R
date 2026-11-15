@@ -3,6 +3,13 @@
 # Shared settings and helper function for all model fitting scripts
 #==============================================================================
 
+#------------------------------------------------------------------------------
+# RANDOM SEED — change here to run all fits with a different seed
+#------------------------------------------------------------------------------
+# Every fit uses the same Stan seed, so results are reproducible. A script that
+# sets SEED before sourcing this file (e.g. run-het-parallel.R) keeps its own value.
+if (!exists("SEED")) SEED <- 21126
+
 library(cmdstanr)
 
 # Set parallel cores
@@ -25,7 +32,8 @@ SAMPLING_PARAMS <- list(
   iter_sampling = 2000,
   refresh = 200,
   adapt_delta = 0.95,
-  max_treedepth = 12
+  max_treedepth = 12,
+  seed = SEED
 )
 
 #------------------------------------------------------------------------------
@@ -69,7 +77,8 @@ fit_model <- function(data_path, output_path, model = NULL) {
     iter_sampling = SAMPLING_PARAMS$iter_sampling,
     refresh = SAMPLING_PARAMS$refresh,
     adapt_delta = SAMPLING_PARAMS$adapt_delta,
-    max_treedepth = SAMPLING_PARAMS$max_treedepth
+    max_treedepth = SAMPLING_PARAMS$max_treedepth,
+    seed = SAMPLING_PARAMS$seed
   )
 
   # Extract results
@@ -78,11 +87,13 @@ fit_model <- function(data_path, output_path, model = NULL) {
     draws = stanfit$draws(),
     summary = stanfit$summary(),
     diagnostics = stanfit$diagnostic_summary(),
+    sampler_diagnostics = stanfit$sampler_diagnostics(),  # per-draw energy__, divergent__, treedepth__, ...
     metadata = stanfit$metadata(),
     model_code = stanfit$code()
   )
 
-  # Save
+  # Save (create the output folder if it does not exist yet)
+  dir.create(dirname(output_path), showWarnings = FALSE, recursive = TRUE)
   saveRDS(output_list, output_path)
   cat("Saved to:", output_path, "\n\n")
 

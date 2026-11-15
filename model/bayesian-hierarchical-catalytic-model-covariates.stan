@@ -79,9 +79,12 @@
 //
 // POPULATION DATA:
 // ----------------
-// pop[d,t,a]: Population counts by district, year, and age group
+// pop_age[d,t,a+1]: Population by district, year and single-year age a (a = 0-99)
 // - Must be provided for all time points (even if case data missing)
-// - Used to calculate expected cases from infection incidence rates
+// - Census age bands (e.g. 5-year) are spread uniformly to single ages in R
+//   (see expand_pop_single_age() in script/00-functions.R)
+// - Expected cases in an age group = rho * sum over ages of
+//   (secondary + gamma * primary incidence) * pop_age, i.e. population-weighted
 //
 // AGE LIMITS:
 // -----------
@@ -93,10 +96,18 @@
 //
 // HISTORICAL FOI:
 // ---------------
-// Used to initialise population immunity at the start of surveillance data:
-// - lam_H_constant: Constant FOI for distant past (>10 years before data)
-// - lam_H_recent[d, 1:10]: District-specific FOI for 10 years before data
+// Used to initialise population immunity at the start of surveillance data.
+// A national history profile, shifted up or down by one level per district
+// (shift_d = sigma_lam_H_recent_logit * lam_H_recent_dist_raw[d], logit scale)
+// for the whole pre-surveillance period:
+// - lam_H_recent[d, k] = 0.15 inv_logit(mu_lam_H_recent_logit[k] + shift_d):
+//   FOI k = 1..10 years before data (k = 1: year before data)
+// - lam_H_constant_d[d] = 0.15 inv_logit(logit(lam_H_constant / 0.15) + shift_d):
+//   constant FOI for the distant past (11..hist_length years before data);
+//   lam_H_constant is the national level
 // - hist_length: Total years of historical reconstruction (typically 60-100)
+// Case data only inform cumulative pre-surveillance exposure by age, so
+// district-specific timing of past FOI is not estimated (one level per district).
 //
 // SEROPREVALENCE DATA AND MODEL:
 // --------------------------------
@@ -154,9 +165,21 @@
 // reduce memory usage, but can be reconstructed from saved parameters using 
 // accompanying R functions.
 //
-// MODEL VERSIONS:
-// ---------------
-// This version includes:
+// IMMUNITY AND INCIDENCE:
+// -----------------------
+// FOI is constant within each calendar year. Immunity is advanced one year at a
+// time, from the historical FOI through the surveillance years, with
+//   primary   = susc * (1 - exp(-4 lam))   (exact probability, susceptibles deplete)
+//   secondary = mono * (1 - exp(-3 lam))
+// allowing at most one infection per person per year (temporary cross-protection
+// until the end of the year). susc equals the closed form exp(-4 x cumulative FOI)
+// used by the seroprevalence model. This extends the exact per-year probability of
+// Imai et al. (2016, PLoS NTD) to time-varying FOI. A first-order (Euler) alternative
+// (incidence = 4 lam susc, 3 lam mono), as in O'Driscoll et al. (2020, PLoS NTD), is
+// given in comments at the end of this file.
+//
+// MODEL COMPONENTS:
+// -----------------
 // - District-level AR(2) temporal effects for FOI
 // - District-level varying intercepts (ε_rho) for reporting rates
 // - Hierarchical structure for relative reporting of primary infections (γ) by province
@@ -168,8 +191,6 @@
 // [Add paper citation here when published]
 //
 // AUTHOR: Bimandra Djaafara
-// DATE: [Date]
-// VERSION: [Version number]
 //
 //==============================================================================
 
@@ -189,7 +210,7 @@ data {
   // Data arrays - now indexed by district directly
   array[nD_total, nT_total, nA_max] int cases_by_age;  // Age-stratified cases
   array[nD_total, nT_total] int cases_total;           // Aggregated cases
-  array[nD_total, nT_total, nA_max] int pop;           // Population by age
+  array[nD_total, nT_total, 100] real<lower=0> pop_age; // Population by single-year age: [d, t, age+1], ages 0-99
   
   // Age limits - district-specific
   array[nD_total, 2, nA_max] int ageLims;  // [district, lower/upper, age_group]
@@ -244,9 +265,9 @@ parameters {
   
   // Historical FOI - minimal structure + non-centered parameterisation (on logit)
   real<lower=0, upper=0.15> lam_H_constant;
-  array[nD_total, 10] real lam_H_recent_raw;        // Standard normal
-  array[10] real mu_lam_H_recent_logit;             // Mean on logit scale
-  real<lower=0> sigma_lam_H_recent_logit;           // SD on logit scale
+  vector[nD_total] lam_H_recent_dist_raw;          // District history level (standard normal), shared by the whole history
+  array[10] real mu_lam_H_recent_logit;             // National recent-history profile by year (logit scale)
+  real<lower=0> sigma_lam_H_recent_logit;           // Between-district SD of the history level (logit scale)
   
   // Province-level FoI covariate effects  
   array[n_X_prov_dim] real alpha_X_prov;            // Province-level covariate effects
@@ -274,7 +295,7 @@ parameters {
   real<lower=0> sigma_epsilon_rho;         // Province-specific SD for district residuals
   
   // relative reporting - non-centered
-  array[nP] real gamma_prov_logit;              // Province-level on logit scale (unconstrained)
+  array[nP] real gamma_prov_raw;                // Province-level gamma, non-centred (standard normal)
   array[nD_total] real gamma_raw;               // non-centered part (standard normal)
   real<lower=0> sigma_prov_gamma_logit;         // SD for province effects on logit scale
   array[nP] real<lower=0> sigma_gamma_logit;    // SD for district effects on logit scale
@@ -299,20 +320,24 @@ transformed parameters {
   
   // Non-centered parameters
   array[nD_total, 10] real<lower=0, upper=0.15> lam_H_recent;
+  vector<lower=0, upper=0.15>[nD_total] lam_H_constant_d;   // District constant-era FOI (>10 years before data)
   array[nT_total, nD_total] real yearly_effect;
   array[nD_total] real epsilon_rho;
+  array[nP] real gamma_prov_logit;              // Province-level gamma on logit scale = -1.39 + sigma_prov_gamma_logit * gamma_prov_raw
   array[nP] real<lower=0,upper=1> gamma_prov;
   array[nD_total] real<lower=0,upper=1> gamma;
   
-  // Historical recent FOI - transform from raw
+  // Historical FOI: national profile + one level shift per district, applied to
+  // both the recent decade and the constant era (district-specific timing is not
+  // identified by case data, which only inform cumulative pre-surveillance
+  // exposure by age)
   for(d in 1:nD_total) {
+    real shift_d = sigma_lam_H_recent_logit * lam_H_recent_dist_raw[d];
     for(t in 1:10) {
-      // Work on logit scale
-      real lam_trans = mu_lam_H_recent_logit[t] + 
-                       sigma_lam_H_recent_logit * lam_H_recent_raw[d, t];
       // Transform back: maps lam_H_recent → (0, 0.15)
-      lam_H_recent[d, t] = 0.15 * inv_logit(lam_trans);
+      lam_H_recent[d, t] = 0.15 * inv_logit(mu_lam_H_recent_logit[t] + shift_d);
     }
+    lam_H_constant_d[d] = 0.15 * inv_logit(logit(lam_H_constant / 0.15) + shift_d);
   }
   
   // AR(2) yearly effects - transform from raw
@@ -342,6 +367,7 @@ transformed parameters {
   
   // Relative reporting gamma - non-centered from logit transformation
   for(p in 1:nP) {
+    gamma_prov_logit[p] = -1.39 + sigma_prov_gamma_logit * gamma_prov_raw[p];   // non-centred
     gamma_prov[p] = inv_logit(gamma_prov_logit[p]);
   }
   
@@ -414,12 +440,7 @@ transformed parameters {
   {
     // These huge arrays are LOCAL - won't be saved
     array[nD_total, hist_length] real lam_H;
-    array[nD_total] matrix[nT_total+1, 100] susc;
-    array[nD_total] matrix[nT_total+1, 100] mono;
-    array[nD_total] matrix[nT_total, 100] inc1;
-    array[nD_total] matrix[nT_total, 100] inc2;
-    array[nD_total] real sum_lamH;
-    
+
     // Initialise Ecases withage and noage
     for(d in 1:nD_total) {
       for(t in 1:nT_total) {
@@ -439,50 +460,97 @@ transformed parameters {
         lam_H[d, t] = lam_H_recent[d, t];
       }
       for (t in 11:hist_length) {
-        lam_H[d, t] = lam_H_constant;
+        lam_H[d, t] = lam_H_constant_d[d];
       }
     }
     
-    // Population immunity initialisation for the start of surveillance data availability
-    for(d in 1:nD_total) {
-      for (i in 1:100) {
-        if (i > hist_length) {
-          sum_lamH[d] = sum(lam_H[d, 1:hist_length]);
-        } else {
-          sum_lamH[d] = sum(lam_H[d, 1:i]);
+    // POPULATION IMMUNITY, INCIDENCE AND EXPECTED CASES
+    // ---------------------------------------------------
+    // Vectors are indexed by single-year age: entry a+1 = age a (a = 0..99), where
+    // age = calendar year - birth year. A cohort of age a at the start of a year
+    // has had a years of exposure (birth year to the previous year).
+    //
+    // ONE-YEAR UPDATE (same for history and surveillance years), with FOI lam:
+    //   inc1 = susc * (1 - exp(-4*lam))   primary infections (any of 4 serotypes)
+    //   inc2 = mono * (1 - exp(-3*lam))   secondary infections (any of 3 remaining)
+    //   susc_end = susc - inc1
+    //   mono_end = mono - inc2 + inc1
+    // The susceptible pool depletes within the year (exact probability of infection
+    // at a constant hazard). Each person has at most one infection per year: a person
+    // infected during the year is protected from other serotypes until the end of
+    // the year (temporary cross-protection of at least ~1 year), so primary and
+    // secondary infections are not counted in the same person-year.
+    // susc follows the closed form exp(-4 * cumulative FOI), as in the seroprevalence
+    // model. A first-order (Euler) alternative is given in comments at the end of this file.
+    //
+    // STAGES:
+    //   1. Constant-FOI era (lam_H_constant_d[d], years 11..hist_length before data):
+    //      district-specific level, computed once per district and exposure length
+    //   2. Recent history (lam_H_recent[d, 10] ... lam_H_recent[d, 1], oldest first)
+    //   3. Surveillance years t = 1..nT_total (lam_t[d, t]) -> expected cases
+    // Cohorts age by one year between years; newborns enter fully susceptible.
+    {
+      int n_const = hist_length - 10;            // years of constant historical FOI
+      
+      for(d in 1:nD_total) {
+        vector[100] susc;
+        vector[100] mono;
+        vector[n_const + 1] susc_const;          // entry n+1: after n constant-era years
+        vector[n_const + 1] mono_const;
+        
+        // Stage 1: constant-FOI era for district d (scalar recurrence)
+        susc_const[1] = 1;
+        mono_const[1] = 0;
+        for (n in 1:n_const) {
+          real new_prim = susc_const[n] * (1 - exp(-4*lam_H_constant_d[d]));
+          real new_sec  = mono_const[n] * (1 - exp(-3*lam_H_constant_d[d]));
+          susc_const[n+1] = susc_const[n] - new_prim;
+          mono_const[n+1] = mono_const[n] - new_sec + new_prim;
         }
         
-        susc[d][1, i] = exp(-4*sum_lamH[d]);
-        mono[d][1, i] = 4*exp(-3*sum_lamH[d])*(1-exp(-sum_lamH[d]));
-      }
-    }
-    
-    // Time evolution with district-specific nT_total
-    for(d in 1:nD_total) {
-      for (t in 2:(nT_total+1)) {
-        susc[d][t, 1] = exp(-4*lam_t[d, t-1]);
-        mono[d][t, 1] = 4*exp(-3*lam_t[d, t-1])*(1-exp(-lam_t[d, t-1]));
-        susc[d][t, 2:100] = susc[d][t-1, 1:99] - 4*lam_t[d, t-1]*susc[d][t-1, 1:99];
-        mono[d][t, 2:100] = mono[d][t-1, 1:99] + 4*lam_t[d, t-1]*susc[d][t-1, 1:99] - 3*lam_t[d, t-1]*mono[d][t-1, 1:99];
-        inc1[d][t-1, 1] = 4*lam_t[d, t-1]*1;
-        inc2[d][t-1, 1] = 3*lam_t[d, t-1]*0;
-        inc1[d][t-1, 2:100] = 4*lam_t[d, t-1]*susc[d][t-1, 1:99];
-        inc2[d][t-1, 2:100] = 3*lam_t[d, t-1]*mono[d][t-1, 1:99];
-      }
-    }
-    
-    // Calculate Ecases - so this will persist for posterior predictive
-    for(d in 1:nD_total) {
-      int n_ages = nA[d];
-      
-      for(t in 1:nT_total) {
-        for(a in 1:n_ages) {
-          Ecases[d, t, a] = rho[d] * 
-                           (mean(inc2[d][t, (ageLims[d,1,a]+1):(ageLims[d,2,a]+1)]) + 
-                            gamma[d] * mean(inc1[d][t, (ageLims[d,1,a]+1):(ageLims[d,2,a]+1)])) *
-                           pop[d, t, a];
+        // Immunity at the start of the recent-history period (10 years before data):
+        // a cohort of age b has had min(b, n_const) years of constant FOI
+        for (b in 0:99) {
+          int n = min(b, n_const);
+          susc[b+1] = susc_const[n+1];
+          mono[b+1] = mono_const[n+1];
         }
-        Ecases_total[d, t] = sum(Ecases[d, t, 1:nA[d]]);
+        
+        // Stage 2: recent history, oldest year first (k = 1 -> lam_H_recent[d, 10])
+        for (k in 1:10) {
+          real lam = lam_H_recent[d, 11 - k];
+          vector[100] inc1 = susc * (1 - exp(-4*lam));
+          vector[100] inc2 = mono * (1 - exp(-3*lam));
+          susc = append_row(1, (susc - inc1)[1:99]);
+          mono = append_row(0, (mono - inc2 + inc1)[1:99]);
+        }
+        // susc, mono now hold immunity at the start of the first surveillance year
+        
+        // Stage 3: surveillance years
+        for (t in 1:nT_total) {
+          real lam = lam_t[d, t];
+          
+          // >>> STEP-AND-INCIDENCE START (see first-order alternative at end of file)
+          vector[100] inc1 = susc * (1 - exp(-4*lam));
+          vector[100] inc2 = mono * (1 - exp(-3*lam));
+          vector[100] susc_end = susc - inc1;
+          vector[100] mono_end = mono - inc2 + inc1;
+          // <<< STEP-AND-INCIDENCE END
+          
+          // Expected reported cases: population-weighted over single ages in each age group
+          // pop_age[d, t, a+1] = population of age a (spread uniformly within census age bands)
+          for(a in 1:nA[d]) {
+            int lo = ageLims[d, 1, a] + 1;
+            int hi = ageLims[d, 2, a] + 1;
+            Ecases[d, t, a] = rho[d] * dot_product(inc2[lo:hi] + gamma[d] * inc1[lo:hi],
+                                                   to_vector(pop_age[d, t, lo:hi]));
+          }
+          Ecases_total[d, t] = sum(Ecases[d, t, 1:nA[d]]);
+          
+          // Age cohorts by one year for the start of year t+1
+          susc = append_row(1, susc_end[1:99]);
+          mono = append_row(0, mono_end[1:99]);
+        }
       }
     }
     
@@ -567,13 +635,10 @@ model {
   lam_H_constant ~ normal(0.01, 0.01);        // 1% mean, range ~0-3%
   
   // Recent historical (10 years ago) - lower than current
-  mu_lam_H_recent_logit ~ normal(-3.81, 0.5);      // Centers around 0.03
-  sigma_lam_H_recent_logit ~ exponential(2);     // Moderate variation
+  mu_lam_H_recent_logit ~ normal(-1.39, 0.5);      // Centers around 0.03: 0.15 * inv_logit(-1.39) = 0.03
+  sigma_lam_H_recent_logit ~ normal(0, 0.5);     // Half-normal: between-district SD of the history level
   
-  // Historical FOI - NON-CENTERED (sample raw parameters)
-  for(d in 1:nD_total) {
-    lam_H_recent_raw[d, :] ~ std_normal();
-  }
+  lam_H_recent_dist_raw ~ std_normal();       // District history levels (non-centred)
   
   // National FoI baseline over time
   sigma_baseline_foi ~ exponential(3);      // temporal variation in national FoI
@@ -593,7 +658,15 @@ model {
   if(n_X_dist > 0) {
     alpha_X_dist[1:n_X_dist] ~ normal(0, 0.5);
   }
-  
+
+  // Unused padded covariate slots (no data, e.g. no-covariate models): proper prior so they do not drift
+  if(n_X_prov < n_X_prov_dim) {
+    alpha_X_prov[(n_X_prov + 1):n_X_prov_dim] ~ std_normal();
+  }
+  if(n_X_dist < n_X_dist_dim) {
+    alpha_X_dist[(n_X_dist + 1):n_X_dist_dim] ~ std_normal();
+  }
+
   // AR(2) priors
   yearly_sd ~ exponential(5);
   yearly_rho ~ normal(0.8, 0.05);
@@ -624,7 +697,7 @@ model {
   alpha_surv_dist ~ normal(1.0, 0.3);       // Expect positive surveillance effect
   
   // sd hyperparameter priors for relative reporting parameters (gamma) on logit scale
-  gamma_prov_logit ~ normal(-1.39, sigma_prov_gamma_logit);  
+  gamma_prov_raw ~ std_normal();                // non-centred: implies gamma_prov_logit ~ normal(-1.39, sigma_prov_gamma_logit)
   sigma_prov_gamma_logit ~ exponential(1);      // Moderate variation on logit scale
   sigma_gamma_logit ~ exponential(0.67);         // District-level variation on logit scale
   gamma_raw ~ std_normal();                   // Non-centered
@@ -714,3 +787,28 @@ generated quantities {
   }
   
 }
+
+//==============================================================================
+// ALTERNATIVE: FIRST-ORDER (EULER) STEP AND INCIDENCE
+//==============================================================================
+// A first-order (Euler) step computes incidence as the
+// start-of-year infection rate times the start-of-year pool (4 lam susc, 3 lam mono),
+// i.e. the at-risk pool is not depleted within the year. It over-counts infections
+// relative to 1 - exp(-4 lam) by ~2% at lam = 0.01, ~8% at 0.04 and ~58% at 0.25
+// (it requires lam < 0.25 so that susc stays non-negative).
+//
+// The one-year loop structure is general: for extensions (serotype- or age-specific
+// FOI, waning immunity, longer cross-protection), keep the loop and change the step.
+//
+// To use the first-order step, replace the lines between the markers
+//   // >>> STEP-AND-INCIDENCE START
+//   // <<< STEP-AND-INCIDENCE END
+// with:
+//
+//          vector[100] inc1 = 4*lam*susc;
+//          vector[100] inc2 = 3*lam*mono;
+//          vector[100] susc_end = susc - inc1;
+//          vector[100] mono_end = mono - inc2 + inc1;
+//
+// and apply the same inc1/inc2 change in the constant-era (Stage 1) and recent-history
+// (Stage 2) loops.

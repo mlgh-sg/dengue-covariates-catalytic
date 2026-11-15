@@ -29,7 +29,8 @@
 # - data/admin2_list.csv: District administrative mapping
 # - data/dhf-routine-surveillance-04112025.xlsx: Case data by age
 # - data/dengue-total-yearly-admin2.xlsx: Aggregate case data
-# - data/pop_age_simplegrowth_2009_2024.rds: Population by age
+# - data/pop_age_simplegrowth_2009_2024.rds: Population by age (5-year bands;
+#   spread uniformly to single ages for pop_age, see expand_pop_single_age())
 # - data/processed/urban_admin1.rds: Province-level urbanization
 # - data/processed/urban_admin2.rds: District-level urbanization
 # - data/processed/den_riskmap_admin1.rds: Province-level dengue risk
@@ -264,6 +265,16 @@ pop_data_by_age_java_age_group_9 <- pop_data_by_age_java_age_group_9 %>%
 
 pop_by_age_vector <- pop_data_by_age_java_age_group_9$pop
 
+# Population by single-year age (0-99) for population-weighted expected cases:
+# each census band (0-4, ..., 75+) is spread uniformly over its ages. Ages 1-4
+# then sum to 0.8 x the 0-4 band, as in pop_by_age above.
+pop_single_age <- pop_data_by_age %>%
+  mutate(age_group = as.character(age_group),
+         age_min   = as.numeric(str_extract(age_group, "^\\d+")),
+         age_max   = as.numeric(str_extract(age_group, "(?<=-)\\d+"))) %>%   # NA for "75+"
+  select(district = idadmin2, year, age_min, age_max, pop) %>%
+  expand_pop_single_age(max_age = 99)
+
 #==============================================================================
 # 8. EXTRACT AGE LIMITS FOR ASYMMETRIC AGE GROUPING
 #==============================================================================
@@ -385,6 +396,14 @@ for (i in seq_len(nD_total)) {
     }
   }
 }
+
+# Population by single-year age array [nD_total, nT_total, 100] (entry a + 1 = age a);
+# districts and years in the same order as pop_by_age (arranged by idadmin2, year)
+pop_age_array <- build_pop_age_array(
+  pop_single_age,
+  districts = unique(pop_data_by_age_java_age_group_9$idadmin2),
+  years     = sort(unique(pop_data_by_age_java_age_group_9$year))
+)
 
 # Age limits array [nD_total, 2, nA_max]
 ageLims <- array(NA, dim = c(nD_total, 2, nA_max))
@@ -740,6 +759,12 @@ seroprev_study_data_with_id <- seroprev_study_data %>%
 # Prepare seroprevalence data for Stan
 sero_stan_data <- prepare_seroprevalence_data(seroprev_study_data_with_id)
 
+# Survey timing: the Stan model treats survey_year Y as a survey
+# at the START of year Y (exposure up to the end of Y-1). The 2014 national survey was
+# conducted October–November 2014, so it is entered as survey_year 2015 (exposure up to
+# the end of 2014). The survey keeps its 2014 label everywhere else.
+sero_stan_data$survey_year <- as.integer(sero_stan_data$survey_year + 1L)
+
 #==============================================================================
 # 16. CREATE STAN DATA WITH COVARIATES
 #==============================================================================
@@ -764,6 +789,7 @@ stan_data_covariates_A <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,
@@ -824,6 +850,7 @@ stan_data_covariates_B <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,
@@ -894,6 +921,7 @@ stan_data_nocovariates <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,
@@ -957,6 +985,7 @@ stan_data_covariates_A_noseroprevalence <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,
@@ -1017,6 +1046,7 @@ stan_data_covariates_B_noseroprevalence <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,
@@ -1087,6 +1117,7 @@ stan_data_nocovariates_noseroprevalence <- list(
   cases_by_age = cases_by_age,
   cases_total = cases_total,
   pop = pop_by_age,
+  pop_age = pop_age_array,      # population by single-year age, ages 0-99
   
   # Age structure
   ageLims = ageLims,

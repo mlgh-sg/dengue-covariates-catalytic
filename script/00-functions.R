@@ -197,6 +197,50 @@ prepare_seroprevalence_data <- function(sero_data) {
   return(result)
 }
 
+#' Spread population in age bands uniformly to single-year ages
+#'
+#' Census population is reported in age bands (e.g. 0-4, 5-9, ..., 75+). The Stan
+#' model weights expected cases by population at single-year ages 0-99
+#' (`pop_age`), so each band's population is divided equally among its ages.
+#' Open-ended bands (e.g. "75+") are spread up to `max_age`.
+#'
+#' @param pop_bands Data frame with columns age_min, age_max (inclusive; NA for an
+#'   open-ended band) and pop, plus any identifier columns (e.g. district, year)
+#' @param max_age Oldest single-year age in the model (default 99)
+#' @return Data frame with the identifier columns, age (0..max_age) and pop
+#'   (population at that single-year age; ages not covered by any band get 0)
+expand_pop_single_age <- function(pop_bands, max_age = 99) {
+  id_cols <- setdiff(names(pop_bands), c("age_min", "age_max", "pop"))
+  pop_bands %>%
+    mutate(age_max = pmin(coalesce(age_max, max_age), max_age)) %>%
+    filter(age_min <= max_age) %>%
+    mutate(age = map2(age_min, age_max, seq), pop = pop / (age_max - age_min + 1)) %>%
+    select(all_of(id_cols), age, pop) %>%
+    unnest(age) %>%
+    complete(!!!syms(id_cols), age = 0:max_age, fill = list(pop = 0)) %>%
+    arrange(across(all_of(id_cols)), age)
+}
+
+#' Build the Stan population array by single-year age
+#'
+#' @param pop_single_age Output of expand_pop_single_age(), with columns
+#'   district, year, age, pop (district and year named by the arguments below)
+#' @param districts Vector of district identifiers in Stan district order
+#' @param years Vector of years in Stan time order
+#' @param district_col,year_col Names of the district and year columns
+#' @return Array pop_age[nD, nT, 100]: population at age a in entry a + 1 (ages 0-99)
+build_pop_age_array <- function(pop_single_age, districts, years,
+                                district_col = "district", year_col = "year") {
+  pop_age <- array(0, dim = c(length(districts), length(years), 100))
+  d_idx <- match(pop_single_age[[district_col]], districts)
+  t_idx <- match(pop_single_age[[year_col]], years)
+  keep  <- !is.na(d_idx) & !is.na(t_idx) & pop_single_age$age <= 99
+  pop_age[cbind(d_idx[keep], t_idx[keep], pop_single_age$age[keep] + 1)] <- pop_single_age$pop[keep]
+  missing <- setdiff(districts, pop_single_age[[district_col]])
+  if (length(missing) > 0) stop("No population data for districts: ", paste(missing, collapse = ", "))
+  pop_age
+}
+
 #' Prepare covariates for Stan model input
 #'
 #' Creates Stan-ready covariate arrays, handling cases where covariates

@@ -1,0 +1,5 @@
+Model,Max R̂,Min bulk ESS,Min tail ESS,Divergent transitions,E-BFMI (range across chains)
+Full model,1.004,473,968,1,0.28–0.30
+No covariates,1.011,435,680,3,0.25–0.27
+No seroprevalence,1.012,470,928,0,0.24–0.27
+Case data only,1.009,412,769,1,0.23–0.26

@@ -50,3 +50,27 @@ rsconnect/
 
 # OS files
 .DS_Store
+
+# ---------------------------------------------------------------------------
+# Project-specific rules
+# Folders are kept (via .gitkeep) but their contents are not tracked.
+# ---------------------------------------------------------------------------
+
+# Real dengue case data and Stan-ready real data (not shareable)
+data/raw/dengue-total-yearly-admin2.xlsx
+data/raw/dhf-routine-surveillance-04112025.xlsx
+data/stan/real/*
+!data/stan/real/.gitkeep
+
+# Model fits (too large for GitHub; available separately, see README)
+output/fits/**
+!output/fits/**/
+!output/fits/**/.gitkeep
+
+# Cached posterior summaries (rebuilt by the analysis scripts)
+output/cache/*
+!output/cache/.gitkeep
+
+# Compiled Stan executables
+model/*
+!model/*.stan

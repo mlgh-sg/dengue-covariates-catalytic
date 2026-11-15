@@ -1,119 +1,130 @@
 # Bayesian Hierarchical Catalytic Model for Dengue
 
-Code repository for the manuscript: Reported dengue incidence misdirects vaccine targeting in Java and Bali: a Bayesian hierarchical modelling study
+Code and data for the manuscript *Bridging surveillance gaps in dengue: a hierarchical model
+integrating mixed data sources for transmission estimation and vaccine targeting*.
 
 ## Overview
 
-This repository contains code for a Bayesian hierarchical catalytic model that estimates time-varying force of infection (FOI) and reporting rates across 128 districts in Java and Bali, Indonesia (2016–2024). The model integrates age-stratified case data, aggregate case data, and seroprevalence data within a unified hierarchical framework.
+A Bayesian hierarchical catalytic model that estimates time-varying dengue force of infection
+(FOI) and reporting rates for many districts in a single model run. Districts can contribute
+age-stratified case data, aggregate (non-age-stratified) case totals, or both across years, and
+seroprevalence surveys can be fitted jointly. The model is validated on synthetic data and
+applied to 128 districts in Java and Bali, Indonesia (2016–2024).
 
-## Repository Structure
+Model features:
+- Four serotypes with equal FOI; exact per-year infection probabilities
+  (`S(1 − e^{−4λ})`, `M(1 − e^{−3λ})`)
+- FOI on a bounded logit scale: national random walk + district AR(2) residuals + covariates
+- District-specific historical FOI (national profile plus one district shift)
+- Reporting rate with surveillance-capacity covariates and district random effects; relative
+  reporting of primary infections (γ) by province and district
+- Expected cases population-weighted over single years of age
+- Negative binomial likelihoods for age-stratified and aggregate cases; binomial likelihood for
+  seroprevalence (`1 − exp(−4 × cumulative FOI)`)
+
+## Repository structure
 
 ```
 ├── model/
-│   ├── bayesian-hierarchical-catalytic-model-covariates.stan    Main model
-│   ├── bayesian-hierarchical-catalytic-model-covariates-gq.stan Generated quantities (LOO)
-│   └── bayesian-hierarchical-catalytic-model-null.stan          Null model (single FOI/rho)
+│   ├── bayesian-hierarchical-catalytic-model-covariates.stan     Main model
+│   └── bayesian-hierarchical-catalytic-model-covariates-gq.stan  Generated quantities (LOO)
 │
 ├── script/
-│   ├── 00-functions.R                       Shared helper functions and plot themes
-│   ├── 01-data-preparation/                 Process raw surveillance data → Stan-ready format
-│   ├── 02-synthetic-data/                   Generate synthetic datasets for model validation
-│   ├── 03-model-run/                        Fit Stan models (HPC or local)
-│   │   ├── 00-config.R                      Shared sampling settings and fit_model() helper
-│   │   ├── run-real-*.R                     4 scripts for real data scenarios
-│   │   ├── run-synthetic-*.R                24 scripts for synthetic scenarios (S1–S4 × cov × sero)
-│   │   └── run-all.R                        Sequential wrapper for local runs
-│   └── 04-analysis/                         Post-fitting analysis and figure generation
-│       ├── real-data-analysis.R             Figs 3–8 and Fig S7
-│       ├── synthetic-validation-analysis.R  Figs 1–2 (no seroprevalence)
-│       ├── synthetic-validation-analysis-sero2014.R  Figs S2–S3
-│       ├── synthetic-validation-analysis-sero2019.R  Figs S4–S5
-│       ├── synthetic-validation-comparison.R          Fig S6
-│       ├── cri-width-analysis.R             Fig S1
-│       ├── somecovariates-robustness-analysis.R       Figs S8–S10
-│       ├── foi-upper-bound-check.R          Fig S11
-│       ├── prior-sensitivity-check.R        Fig S12
-│       ├── loo-elpd-comparison.R            Table S1
-│       ├── null-model-comparison.R
-│       ├── seroprevalence-calibration-comparison.R
-│       ├── incidence-vs-sero-prioritisation.R
-│       ├── incidence-vs-sero-prioritisation-strict.R
-│       └── surveillance-covariate-correlation.R
+│   ├── 00-functions.R              Shared functions, plotting theme and palettes
+│   ├── 01-data-preparation/        Real data → Stan-ready format (requires case data);
+│   │                               extract-sero-sample-sizes.R documents data/processed/sero_n_2014_national.rds
+│   ├── 02-synthetic-data/          Synthetic data generators
+│   │   ├── synthetic-data-generation-het{10,50,90}.R       Base scenarios S1–S4 (± covariates, partial covariates)
+│   │   ├── generate-synthetic-seroprevalence-het{10,50,90}.R  Serosurvey variants (end of 2014 / 2019)
+│   │   └── generate-noise-covariates-stan-data-het10.R     Uninformative-covariate variants
+│   ├── 03-model-run/
+│   │   ├── 00-config.R             Sampling settings and fit_model()
+│   │   ├── run-real-*.R            The four real-data models
+│   │   └── run-het-parallel.R      All synthetic fits (choose a job group)
+│   └── 04-analysis/                Figures and tables (see script/04-analysis/README.md)
+│       ├── figure-numbers.R        Figure/table numbering and save helpers
+│       ├── helpers/                Shared data-processing functions
+│       ├── main/                   Fig 1–2 (synthetic) and Fig 3–8 (real data)
+│       └── supplementary/          Fig S1–S16, Table S1–S2
 │
 ├── data/
-│   ├── raw/
-│   │   ├── admin2_list.csv                  District ID reference list
-│   │   ├── pop-pyramid-indonesia.csv        National population age structure
-│   │   ├── pop_age_simplegrowth_2009_2024.rds  District-level population by age and year
-│   │   ├── seroprev_study_data_bali.xlsx    Seroprevalence study data (Bali)
-│   │   ├── surveillance_admin1.rds          Province-level surveillance capacity covariate
-│   │   ├── surveillance_admin2.rds          District-level surveillance capacity covariate
-│   │   └── synthetic_dengue_data_all_scenarios.rds  Synthetic true parameters
-│   │   # dengue-total-yearly-admin2.xlsx and dhf-routine-surveillance-04112025.xlsx
-│   │   # excluded (non-public dengue case data — contact corresponding author)
-│   ├── processed/
-│   │   ├── elev_admin2.rds                  Elevation covariate (SRTM, district-level)
-│   │   ├── oni.rds                          Oceanic Niño Index (ONI) time series
-│   │   ├── prec_yearly_admin2_lag3.rds      Rainfall covariate (ERA5, 3-year lag)
-│   │   └── urban_admin2.rds                 Urbanisation covariate (population-weighted)
-│   ├── shapefiles/
-│   │   ├── admin1/                          Province boundaries (geoBoundaries)
-│   │   ├── admin2/                          District boundaries (geoBoundaries)
-│   │   ├── region/                          Island/region boundaries
-│   │   └── other/                           Neighbouring countries shapefile
+│   ├── raw/                        District list, population, surveillance capacity, serosurveys
+│   ├── processed/                  Covariates (urbanisation, elevation, rainfall, ONI) and
+│   │                               2014 serosurvey sample sizes (used by the synthetic serosurvey generators)
+│   ├── shapefiles/                 Province and district boundaries (geoBoundaries)
 │   └── stan/
-│       ├── real/                            Empty — Stan-ready real data not included
-│       │                                    (requires non-public surveillance data)
-│       └── synthetic/
-│           ├── stan_data_scenario_{1-4}_{nocovariates_,somecovariates_,}.rds  12 files
-│           └── with_sero/
-│               └── stan_data_scenario_{1-4}_{nocovariates_,}sero{2014,2019}.rds  16 files
+│       ├── real/                   Empty (contains non-public case data)
+│       └── synthetic/heterogeneity_{10,50,90}/   Stan-ready synthetic data (+ with_sero/, noise/)
 │
 ├── output/
-│   ├── synthetic_dengue_data_all_scenarios.rds   True parameters for synthetic validation
-│   ├── fits/
-│   │   ├── real/          Empty — model fits not included (hundreds of MB each)
-│   │   └── synthetic/
-│   │       └── with_sero/ Empty — model fits not included
-│   └── tables/            Empty — populated when analysis scripts are run
+│   ├── synthetic_dengue_data_all_scenarios_het{10,50,90}.rds   True synthetic parameters
+│   ├── fits/                       Empty (model fits available separately, see below)
+│   ├── cache/                      Empty (filled by the analysis scripts)
+│   └── tables/                     Table S1 and S2 (full and manuscript versions)
 │
 └── figures/
-    ├── main/              Main manuscript figures (Fig 1–8, PDF and PNG)
-    └── supplementary/     Supplementary figures (Fig S1–S12, PDF and PNG)
+    ├── main/                       Fig 1–8 (PDF, PNG)
+    └── supplementary/              Fig S1–S16 (PDF, PNG)
 ```
 
-## Data Availability
+## Synthetic validation design
 
-**Real surveillance data** (`data/stan/real/`) are not included in this repository as they contain non-public Indonesian dengue case data. Requests for access should be directed to [corresponding author].
+Five provinces with ten districts each, in four data-completeness scenarios:
 
-**Shapefiles** are from the Humanitarian Data Exchange (humdata.org):
-- Admin 1 & 2 boundaries for Indonesia: https://data.humdata.org/dataset/geoboundaries-admin-boundaries-for-indonesia
-- Place the downloaded files in `data/shapefiles/admin1/` and `data/shapefiles/admin2/`
+| Scenario | Age structure of case data |
+|---|---|
+| S1 | All provinces: 9 age groups |
+| S2 | All provinces: 4 age groups |
+| S3 | 2 provinces: 9 groups; 3 provinces: 4 groups |
+| S4 | 1 province: 9 groups; 1 province: 4 groups; 3 provinces: aggregate only |
 
-**Model fits** are not included (files are several hundred MB each). To reproduce fits, run the scripts in `script/03-model-run/` after obtaining the Stan data.
+Each scenario is fitted with and without covariates. Covariates explain about 10% (het10, main
+results), 50% (het50) or 90% (het90) of between-district FOI variation. Variants at het10 add a
+serosurvey at the end of 2014 or 2019, an uninformative covariate, or only a subset of the true
+covariates.
+
+## Data availability
+
+- **Dengue case data** from the Indonesian Ministry of Health routine surveillance system are not
+  public and are not included (`data/stan/real/` is empty). Requests should be directed to the
+  corresponding author.
+- **Seroprevalence surveys** (`data/raw/`) are from published studies cited in the manuscript.
+- **Covariates and population data** are included in `data/raw/` and `data/processed/`; sources
+  are described in the manuscript.
+- **Shapefiles** are from geoBoundaries (see `data/shapefiles/admin2/CITATION-AND-USE-geoBoundaries.txt`).
+- **Model fits** are too large for GitHub and are available at: [Google Drive link to be added].
+  Place them in `output/fits/` with the same folder structure.
 
 ## Requirements
 
-- R (≥ 4.2)
-- [cmdstanr](https://mc-stan.org/cmdstanr/) with CmdStan installed
-- R packages: `tidyverse`, `posterior`, `patchwork`, `ggrepel`, `sf`, `cowplot`
+- R (≥ 4.2) and [cmdstanr](https://mc-stan.org/cmdstanr/) with CmdStan (developed with 2.36)
+- R packages: `tidyverse`, `posterior`, `loo`, `patchwork`, `ggrepel`, `cowplot`, `sf`, `readxl`, `binom`
 
-## Reproducing the Analysis
+## Reproducing the analysis
 
-1. **Synthetic validation** (no real data required):
-   ```r
-   # Fit models (HPC recommended)
-   source("script/03-model-run/run-all.R")
+Open `dengue-hierarchical-catalytic-model.Rproj` so the working directory is the project root.
+Analysis scripts are written to be sourced or run section by section in RStudio; settings are
+plain variables at the top of each script.
 
-   # Produce figures
-   source("script/04-analysis/synthetic-validation-analysis-sero2014.R")  # Figs 1–2, S2–S3
-   source("script/04-analysis/cri-width-analysis.R")                      # Fig S1
-   ```
+**Synthetic validation** (no restricted data needed):
+1. Optional: regenerate data with the scripts in `script/02-synthetic-data/` (the Stan-ready data
+   are already included).
+2. Fit the models with `script/03-model-run/run-het-parallel.R`, choosing a job group such as
+   `het10-base`, `het10-sero`, `het10-noise`, `het10-somecov`, `het50-base` or `het90-base`
+   (or download the fits).
+3. Produce figures with `script/04-analysis/main/synthetic-validation-het10.R` (Fig 1–2) and the
+   scripts in `script/04-analysis/supplementary/synthetic/` (Fig S1–S11).
 
-2. **Real data analysis** (requires access to surveillance data):
-   ```r
-   source("script/04-analysis/real-data-analysis.R")   # Figs 3–8, S7
-   ```
+**Real data** (fitting requires the case data; with the downloaded fits the posterior summaries
+can be reproduced, but figures that use reported incidence, such as Fig 3, 8 and S13, also need
+the case data):
+1. `script/01-data-preparation/data-setup-hierarchical-catalytic-java-bali-seroprev.R`
+2. `script/03-model-run/run-real-*.R`
+3. `script/04-analysis/main/real-data-posteriors.R`, then `main/real-data-figures.R` (Fig 3–8),
+   and the scripts in `script/04-analysis/supplementary/real/` (Fig S12–S16, Table S1–S2).
+
+Figure and table numbers are set in `script/04-analysis/figure-numbers.R`; the script for each
+figure is listed in `script/04-analysis/README.md`. All intervals are 90% credible intervals.
 
 ## Citation
 
